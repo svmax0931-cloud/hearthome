@@ -7,7 +7,7 @@
 <script>
 const COMPANY = '心巢房屋';
 const BOARD = 'hearthome-8gkg';
-const APP_VERSION = "4";
+const APP_VERSION = "5";
 const REPAIR_URL = 'https://script.google.com/macros/s/AKfycbzLiXxB74uLI3gDA5nkhpG6z6tWy5-S8ie4NwQZqGs2uZD64ml41j_j7CBsTZB2aIwjtA/exec';
 const METRICS = [
   {id:'m1', name:'連續 14 天以上無人約看的待租包租物件占比', unit:'間', target:0, red:5, higher:false},
@@ -35,7 +35,27 @@ h1,h2,p{margin:0} h1{font-size:clamp(1.25rem,5vw,1.85rem)} h2{font-size:1.1rem}
 main{padding:20px 16px calc(90px + env(safe-area-inset-bottom))}
 .summary{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:14px}
 .summary span,.muted{color:var(--muted);font-size:.9rem}
-.repair-links{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.repair-panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:center;margin-bottom:24px;padding:20px;background:#e3eef7;border:1px solid #caddec;border-radius:20px}
+.repair-panel .card{padding:0;border:0;background:transparent;box-shadow:none}
+.repair-panel .reading{justify-content:flex-start;gap:12px;margin:6px 0}
+.repair-links{display:grid;gap:8px}
+.repair-links a{display:grid;place-items:center;min-height:48px;padding:8px 10px;border:1px solid #a7bdd1;border-radius:10px;background:white;color:#173e66;text-align:center;text-decoration:none;font-weight:700}
+.repair-links a:first-child{background:#173e66;border-color:#173e66;color:white}
+#dashboard :focus-visible{outline:3px solid #2875b4;outline-offset:3px}
+#dashboard .summary{align-items:center;flex-wrap:wrap;row-gap:6px}
+#dashboard .summary span{font-variant-numeric:tabular-nums}
+#dashboard .card h2{overflow-wrap:anywhere}
+#dashboard .reporter{overflow-wrap:anywhere}
+@media(max-width:520px){
+  .repair-panel{grid-template-columns:1fr;gap:14px;padding:16px;margin-bottom:20px}
+  .repair-links{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #dashboard .cards .card{padding:14px}
+  #dashboard .details{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}
+}
+@media(max-width:345px){
+  #dashboard .details{grid-template-columns:1fr}
+  .repair-panel .reading{flex-wrap:wrap}
+}
 .cards{display:grid;gap:14px}
 .card,form{background:white;border:1px solid var(--line);border-radius:18px;padding:17px;box-shadow:0 3px 10px #10274309}
 .card h2{line-height:1.4}
@@ -76,9 +96,12 @@ dialog::backdrop{background:#07172bb0}.dialogHead,.tabs{display:flex;align-items
   <p id="updateNotice" role="status"></p>
   <p id="readNotice" class="notice" role="status"></p>
   <section id="dashboard">
-    <div id="repairLinks" class="repair-links" hidden>
-      <a id="repairLink">租客報修</a><a id="repairAdminLink">報修管理</a>
-    </div>
+    <section class="repair-panel" aria-label="報修">
+      <div id="repairMetric"></div>
+      <div id="repairLinks" class="repair-links" hidden>
+        <a id="repairLink">租客報修</a><a id="repairAdminLink">報修管理</a>
+      </div>
+    </section>
     <div class="summary"><h2 id="summary"></h2><span>每 10 秒更新</span></div>
     <div id="cards" class="cards"></div>
   </section>
@@ -224,7 +247,8 @@ function render() {
   const days = recentDays();
   const latest = new Map(rows.map(row => [row.metric+'|'+row.day,row]));
   let reds = 0;
-  const cards = METRICS.map((metric,index) => {
+  const cards = [];
+  METRICS.forEach((metric,index) => {
     if (metric.id === 'm4') {
       const card = document.createElement('article');
       const color = repairCount === null ? '' : signal(metric,repairCount);
@@ -235,7 +259,8 @@ function render() {
         '</div><p class="muted">'+(repairCount === null ?
           (REPAIR_URL ? '暫時無法取得案件數' : '報修服務尚未連線') : '含待處理及處理中的案件')+'</p>';
       if (color === 'red') reds++;
-      return card;
+      $('repairMetric').replaceChildren(card);
+      return;
     }
     const values = days.map(day => {
       const row = latest.get(metric.id+'|'+day);
@@ -257,7 +282,7 @@ function render() {
     card.querySelector('.reporter').textContent = today
       ? today.reporter+' 於 '+timeLabel(today.created_at)+' 回報'
       : '今天還沒有人回報（顯示範例數字）';
-    return card;
+    cards.push(card);
   });
   $('cards').replaceChildren(...cards);
   $('summary').textContent = '今天有 '+reds+' 個紅燈';

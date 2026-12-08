@@ -7,12 +7,13 @@
 <script>
 const COMPANY = '心巢房屋';
 const BOARD = 'hearthome-8gkg';
-const APP_VERSION = "3";
+const APP_VERSION = "4";
+const REPAIR_URL = 'https://script.google.com/macros/s/AKfycbzLiXxB74uLI3gDA5nkhpG6z6tWy5-S8ie4NwQZqGs2uZD64ml41j_j7CBsTZB2aIwjtA/exec';
 const METRICS = [
   {id:'m1', name:'連續 14 天以上無人約看的待租包租物件占比', unit:'間', target:0, red:5, higher:false},
   {id:'m2', name:'租金逾期 8 天以上未繳戶數', unit:'戶', target:0, red:0, higher:false},
   {id:'m3', name:'未來 3 天內應交屋但尚未整備完成的物件數', unit:'間', target:0, red:0, higher:false},
-  {id:'m4', name:'客戶報修後尚未結案的案件數', unit:'件', target:0, red:0, higher:false}
+  {id:'m4', name:'未結報修案件數', unit:'件', target:0, red:0, higher:false}
 ];
 </script>
 <title>心巢房屋｜經營看板</title>
@@ -34,6 +35,7 @@ h1,h2,p{margin:0} h1{font-size:clamp(1.25rem,5vw,1.85rem)} h2{font-size:1.1rem}
 main{padding:20px 16px calc(90px + env(safe-area-inset-bottom))}
 .summary{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:14px}
 .summary span,.muted{color:var(--muted);font-size:.9rem}
+.repair-links{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}
 .cards{display:grid;gap:14px}
 .card,form{background:white;border:1px solid var(--line);border-radius:18px;padding:17px;box-shadow:0 3px 10px #10274309}
 .card h2{line-height:1.4}
@@ -74,6 +76,9 @@ dialog::backdrop{background:#07172bb0}.dialogHead,.tabs{display:flex;align-items
   <p id="updateNotice" role="status"></p>
   <p id="readNotice" class="notice" role="status"></p>
   <section id="dashboard">
+    <div id="repairLinks" class="repair-links" hidden>
+      <a id="repairLink">租客報修</a><a id="repairAdminLink">報修管理</a>
+    </div>
     <div class="summary"><h2 id="summary"></h2><span>每 10 秒更新</span></div>
     <div id="cards" class="cards"></div>
   </section>
@@ -112,6 +117,24 @@ let rows = [];
 let readSequence = 0;
 let updating = false;
 let previewInput;
+let repairCount = null;
+let readingRepairs = false;
+
+async function readRepairs() {
+  if (!REPAIR_URL || readingRepairs) return;
+  readingRepairs = true;
+  try {
+    const url = new URL(REPAIR_URL);
+    url.searchParams.set('action','openCount');
+    const response = await fetch(url,{cache:'no-store'});
+    if (!response.ok) throw new Error('Repair count unavailable');
+    const {count} = await response.json();
+    if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid repair count');
+    repairCount = count;
+  } catch { repairCount = null; }
+  finally { readingRepairs = false; }
+  render();
+}
 
 function dayString(date = new Date()) {
   return [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-');
@@ -202,6 +225,18 @@ function render() {
   const latest = new Map(rows.map(row => [row.metric+'|'+row.day,row]));
   let reds = 0;
   const cards = METRICS.map((metric,index) => {
+    if (metric.id === 'm4') {
+      const card = document.createElement('article');
+      const color = repairCount === null ? '' : signal(metric,repairCount);
+      card.className = 'card';
+      card.innerHTML = '<h2>'+metric.name+'</h2><div class="reading"><div class="value">'+
+        (repairCount === null ? '—' : repairCount+'<small>'+metric.unit+'</small>')+'</div>'+
+        (color ? '<span class="signal '+color+'">● '+(color === 'red' ? '紅燈' : '綠燈')+'</span>' : '')+
+        '</div><p class="muted">'+(repairCount === null ?
+          (REPAIR_URL ? '暫時無法取得案件數' : '報修服務尚未連線') : '含待處理及處理中的案件')+'</p>';
+      if (color === 'red') reds++;
+      return card;
+    }
     const values = days.map(day => {
       const row = latest.get(metric.id+'|'+day);
       return row ? Number(row.value) : sample(metric,day,index);
@@ -337,7 +372,7 @@ async function submitReport(event) {
   finally { $('submit').disabled = false; }
 }
 async function start() {
-  $('metric').replaceChildren(...METRICS.map(metric => {
+  $('metric').replaceChildren(...METRICS.filter(metric => metric.id !== 'm4').map(metric => {
     const option = document.createElement('option');
     option.value = metric.id;
     option.textContent = metric.name+'（'+metric.unit+'）';
@@ -345,6 +380,15 @@ async function start() {
   }));
   $('dashboardLink').href = viewUrl(false);
   $('inputLink').href = viewUrl(true);
+  if (REPAIR_URL) {
+    $('repairLink').href = REPAIR_URL;
+    const adminUrl = new URL(REPAIR_URL);
+    adminUrl.searchParams.set('view','admin');
+    $('repairAdminLink').href = adminUrl.href;
+    $('repairLinks').hidden = false;
+    void readRepairs();
+    setInterval(readRepairs,10000);
+  }
   for (const [id,input] of [['dashboardLink',false],['inputLink',true]]) {
     $(id).addEventListener('click',event => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
